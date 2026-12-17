@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cắt trang PDF</title>
+<meta name="claude:search" content="Công cụ cắt PDF: tải lên một file PDF lớn, chọn từ trang n đến trang m và tải về một file PDF mới chỉ gồm đoạn trang đó. Xử lý ngay trong trình duyệt, file không được gửi đi đâu. Giống một công cụ split PDF / extract pages, với thanh trực quan cho đoạn trang được chọn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--sea:light-dark(#bfe3ee,#0d1c24);--land:light-dark(#fbfbf2,#152a35);--ink:light-dark(#13242e,#e8f1f4);--soft:light-dark(#4b5f6a,#a9bec8);--brown:light-dark(#a8551b,#e08a4c);--mag:#d6127e;--line:light-dark(#d8d4c2,#2a4452)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--sea);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;font-weight:800;margin:0 0 8px}
+.lead{margin:0 0 24px;color:var(--soft);max-width:62ch}
+.card{background:var(--land);border:1px solid var(--line);border-radius:14px;padding:20px}
+#drop{display:grid;place-items:center;text-align:center;min-height:180px;border:2px dashed var(--brown);border-radius:12px;padding:20px;cursor:pointer;transition:background .15s}
+#drop.over,#drop:hover{background:color-mix(in srgb,var(--brown) 10%,transparent)}
+#drop b{font-size:20px;display:block}
+#drop span{color:var(--soft);font-size:14px}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+.info{display:flex;flex-wrap:wrap;gap:8px 24px;margin:16px 0 0}
+.info div{font-size:14px;color:var(--soft)}
+.info strong{display:block;font-size:26px;color:var(--ink);font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:16px;margin-top:20px}
+label{display:block;font-weight:600;margin-bottom:6px}
+input[type=number]{width:100%;font:inherit;font-size:22px;font-weight:800;padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:var(--land);color:var(--ink);min-height:52px}
+input[type=number]:focus{outline:none;border-color:var(--mag)}
+.map{position:relative;height:56px;margin:24px 0 6px;border-radius:10px;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 10%),color-mix(in srgb,var(--sea) 60%,var(--land));overflow:hidden}
+#sel{position:absolute;top:0;bottom:0;background:var(--mag);opacity:.85;border-radius:6px;transition:left .2s,width .2s}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--soft)}
+#sum{margin:10px 0 0;font-weight:600}
+button{font:inherit;font-weight:800;font-size:18px;border:0;border-radius:12px;padding:14px 22px;min-height:52px;cursor:pointer;background:var(--mag);color:#fff;margin-top:20px;width:100%}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,#drop:focus-visible{outline:3px solid var(--brown);outline-offset:3px}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:14px}
+.bar i{display:block;height:100%;width:0;background:var(--brown);transition:width .1s}
+#msg{margin:10px 0 0;min-height:1.5em}
+#msg.err{color:var(--mag);font-weight:600}
+.hidden{display:none}
+.note{font-size:14px;color:var(--soft);margin-top:20px}
+.again{background:transparent;color:var(--ink);border:2px solid var(--line);font-size:16px;margin-top:10px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Cắt trang PDF</h1>
+<p class="lead">Tải lên một file PDF, chọn từ trang <b>n</b> đến trang <b>m</b>, nhận lại một file PDF mới chỉ gồm đoạn đó. File được xử lý ngay trong trình duyệt của bạn, không gửi lên máy chủ nào.</p>
+
+<section class="card">
+  <label id="drop" for="file" tabindex="0">
+    <div><b id="dropT">Kéo thả file PDF vào đây</b><span id="dropS">hoặc bấm để chọn file</span></div>
+  </label>
+  <input type="file" id="file" accept="application/pdf,.pdf">
+  <div class="bar hidden" id="loadBar"><i></i></div>
+
+  <div id="tool" class="hidden">
+    <div class="info">
+      <div>Tên file<strong id="iName">-</strong></div>
+      <div>Dung lượng<strong id="iSize">-</strong></div>
+      <div>Tổng số trang<strong id="iPages">-</strong></div>
+    </div>
+
+    <div class="row">
+      <div><label for="from">Từ trang (n)</label><input type="number" id="from" min="1" value="1" inputmode="numeric"></div>
+      <div><label for="to">Đến trang (m)</label><input type="number" id="to" min="1" value="1" inputmode="numeric"></div>
+    </div>
+
+    <div class="map" aria-hidden="true"><div id="sel"></div></div>
+    <div class="ends"><span>Trang 1</span><span id="endL">Trang -</span></div>
+    <p id="sum"></p>
+
+    <button id="go">Cắt và tải về</button>
+    <div class="bar hidden" id="cutBar"><i></i></div>
+    <p id="msg" role="status"></p>
+    <button id="again" class="again hidden">Tải lại file vừa cắt</button>
+  </div>
+</section>
+
+<p class="note">Mẹo: với file rất lớn (trên khoảng 1–2 GB), trình duyệt có thể thiếu bộ nhớ; nên dùng máy tính thay vì điện thoại. PDF có mật khẩu cần được mở khóa trước.</p>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+const fileIn=$('file'),drop=$('drop'),from=$('from'),to=$('to'),go=$('go'),msg=$('msg'),again=$('again');
+let src=null,total=0,baseName='file',lastOut=null,lastName='';
+let dl=null;
+window.claude?.use?.('downloads').then(d=>{dl=d}).catch(()=>{});
+
+const fmt=b=>b>=1073741824?(b/1073741824).toFixed(2)+' GB':b>=1048576?(b/1048576).toFixed(1)+' MB':(b/1024).toFixed(0)+' KB';
+const say=(t,err)=>{msg.textContent=t;msg.className=err?'err':''};
+const setBar=(id,p)=>{const b=$(id);b.classList.toggle('hidden',p==null);if(p!=null)b.firstElementChild.style.width=(p*100).toFixed(1)+'%'};
+const tick=()=>new Promise(r=>setTimeout(r,0));
+
+function readFile(f){
+  return new Promise((res,rej)=>{
+    const r=new FileReader();
+    r.onprogress=e=>{if(e.lengthComputable){setBar('loadBar',e.loaded/e.total);$('dropS').textContent='Đang đọc '+fmt(e.loaded)+' / '+fmt(e.total)}};
+    r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);
+    r.readAsArrayBuffer(f);
+  });
+}
+
+async function open(f){
+  if(!f)return;
+  if(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf'){say('Đây không phải file PDF.',1);return}
+  src=null;$('tool').classList.add('hidden');say('');
+  $('dropT').textContent=f.name;
+  try{
+    const buf=await readFile(f);
+    $('dropS').textContent='Đang phân tích cấu trúc PDF…';await tick();
+    src=await PDFLib.PDFDocument.load(buf,{ignoreEncryption:true,updateMetadata:false});
+    total=src.getPageCount();
+    baseName=f.name.replace(/\.pdf$/i,'');
+    $('iName').textContent=f.name;$('iSize').textContent=fmt(f.size);$('iPages').textContent=total.toLocaleString('vi-VN');
+    $('endL').textContent='Trang '+total;
+    from.max=to.max=total;
+    if(+from.value<1||+from.value>total)from.value=1;
+    if(+to.value<1||+to.value>total||+to.value<+from.value)to.value=total;
+    $('tool').classList.remove('hidden');
+    $('dropS').textContent='Bấm để chọn file khác';
+    again.classList.add('hidden');lastOut=null;
+    update();
+    if(src.isEncrypted)say('Cảnh báo: file này có mã hóa, kết quả có thể bị lỗi. Hãy mở khóa PDF trước nếu có thể.',1);
+  }catch(e){
+    $('dropS').textContent='Bấm để thử file khác';
+    say('Không mở được file PDF: '+(e.message||e),1);
+  }
+  setBar('loadBar',null);
+}
+
+function range(){
+  const n=Math.floor(+from.value),m=Math.floor(+to.value);
+  if(!n||!m)return{err:'Hãy nhập cả hai số trang.'};
+  if(n<1||m<1)return{err:'Số trang phải từ 1 trở lên.'};
+  if(n>total||m>total)return{err:'File chỉ có '+total+' trang.'};
+  if(n>m)return{err:'Trang bắt đầu (n) phải nhỏ hơn hoặc bằng trang kết thúc (m).'};
+  return{n,m};
+}
+
+function update(){
+  if(!src)return;
+  const r=range();
+  if(r.err){$('sum').textContent=r.err;$('sel').style.width='0';go.disabled=true;return}
+  go.disabled=false;
+  const w=Math.max((r.m-r.n+1)/total*100,.6);
+  $('sel').style.left=((r.n-1)/total*100)+'%';$('sel').style.width=w+'%';
+  const c=r.m-r.n+1;
+  $('sum').textContent='Sẽ giữ lại '+c.toLocaleString('vi-VN')+' trang (trang '+r.n+' → '+r.m+').';
+}
+
+async function save(){
+  if(!lastOut)return;
+  if(!dl){say('Trang đã cắt xong ('+fmt(lastOut.size)+') nhưng chế độ xem này không cho tải file. Hãy mở trang trên claude.ai bằng trình duyệt máy tính.',1);return}
+  try{
+    await dl.save({filename:lastName,data:lastOut});
+    say('Đã lưu “'+lastName+'” ('+fmt(lastOut.size)+').');
+  }catch(e){
+    const c=e?.code;
+    say(c==='declined'?'Bạn đã huỷ lưu file. Bấm “Tải lại file vừa cắt” để thử lại.':c==='rate_limited'?'Đang có một hộp thoại lưu mở, đợi chút rồi thử lại.':'Không lưu được file ('+(c||e?.message||e)+').',1);
+  }
+  again.classList.remove('hidden');
+}
+
+async function cut(){
+  const r=range();if(r.err){say(r.err,1);return}
+  go.disabled=true;again.classList.add('hidden');say('Đang cắt…');setBar('cutBar',0);
+  try{
+    const out=await PDFLib.PDFDocument.create();
+    const idx=[];for(let i=r.n-1;i<r.m;i++)idx.push(i);
+    const step=25;
+    for(let k=0;k<idx.length;k+=step){
+      const pages=await out.copyPages(src,idx.slice(k,k+step));
+      pages.forEach(p=>out.addPage(p));
+      setBar('cutBar',Math.min(k+step,idx.length)/idx.length*.85);
+      say('Đang chép trang '+Math.min(k+step,idx.length)+' / '+idx.length+'…');
+      await tick();
+    }
+    say('Đang ghi file PDF mới…');await tick();
+    const bytes=await out.save({addDefaultPage:false});
+    setBar('cutBar',1);
+    lastOut=new Blob([bytes],{type:'application/pdf'});
+    lastName=baseName+'_trang_'+r.n+'-'+r.m+'.pdf';
+    await save();
+  }catch(e){say('Lỗi khi cắt: '+(e.message||e),1)}
+  go.disabled=false;setTimeout(()=>setBar('cutBar',null),800);
+}
+
+fileIn.addEventListener('change',()=>open(fileIn.files[0]));
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fileIn.click()}});
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>open(e.dataTransfer.files[0]));
+from.addEventListener('input',update);to.addEventListener('input',update);
+go.addEventListener('click',cut);
+again.addEventListener('click',save);
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
